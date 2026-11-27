@@ -373,6 +373,7 @@ input[type=color]{padding:3px;height:40px;cursor:pointer}
 <button class="btn" id="vu" style="margin-top:14px" onclick="vpnUpload()">Upload to server</button></div>
 <div id="vb"></div></div></section>
 <div class="gs" id="gs" onclick="if(event.target===this)gsClose()"><div class="gsb" role="dialog" aria-label="Search"><div class="gsi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="gsq" placeholder="Search events, movies, channels, teams..." autocomplete="off" oninput="gsFind(this.value)" onkeydown="if(event.key==='Enter'&&GR[0])gsGo(0)"><button class="ib" onclick="gsClose()" aria-label="Close search">&#10005;</button></div><div class="gsr" id="gsr"></div></div></div>
+<div class="gs" id="bkp" onclick="if(event.target===this)bkClose()"><div class="gsb" role="dialog" aria-label="Pick a file from the bucket"><div class="gsi"><input id="bkq" placeholder="Search your bucket files..." autocomplete="off" oninput="bkPf(this.value)"><button class="ib" onclick="bkClose()" aria-label="Close">&#10005;</button></div><div class="gsr" id="bkr"></div></div></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -435,19 +436,19 @@ const mt=x=>`${bd(x.h)}<span>${T[x.h]?T[x.h][0]:x.h}</span><span style="color:va
 
 function render(){
   const N={events:E.length,highlights:H.length,movies:MV.length,channels:CHN.length,teams:Object.keys(T).length};
-  const L={events:'Events',highlights:'Highlights',movies:'Movies',channels:'Channels',teams:'Teams',notify:'Notifications',messages:'In-app messages',update:'App update',publish:'Publish'};
+  const L={events:'Events',highlights:'Highlights',movies:'Movies',channels:'Channels',teams:'Teams',notify:'Notifications',storage:'Movie bucket',messages:'In-app messages',update:'App update',publish:'Publish'};
   $('#nav').innerHTML=Object.keys(L).map(k=>`<button class="nav ${view==k?'on':''}" onclick="go('${k}')">${ICO[k]||''}${L[k]}<em>${N[k]??''}</em></button>`).join('');
   const nb=Object.values(T).filter(t=>!t[1]).length;
   const S={events:'What appears on the app home screen',highlights:'Clips in the Highlights tab, each with one or more sources',movies:'Movies and series shown in the Movies section',channels:'Live TV channels shown in the Channels section',teams:nb?`${nb} team${nb>1?'s':''} still need a badge link`:'Team names and badge images',publish:'Send your changes to GitHub so the app updates'};
-  $('#ttl').textContent=L[view];$('#sub').textContent=S[view]||{notify:'Send push notifications to app users',update:'Require users to update the app',messages:'Popup announcements shown inside the app'}[view];
-  $('#view').innerHTML={events:rEvents,highlights:rHl,movies:rMovies,channels:rChannels,teams:rTeams,publish:rPub,notify:rNotify,update:rUpdate,messages:rMsgs}[view]();pill();
+  $('#ttl').textContent=L[view];$('#sub').textContent=S[view]||{notify:'Send push notifications to app users',update:'Require users to update the app',messages:'Popup announcements shown inside the app',storage:'Find files in your bucket and attach them to movie cards'}[view];
+  $('#view').innerHTML={events:rEvents,highlights:rHl,movies:rMovies,channels:rChannels,teams:rTeams,publish:rPub,notify:rNotify,update:rUpdate,messages:rMsgs,storage:rStorage}[view]();pill();
 }
 
 function rEvents(){
   if(!loaded) return `<div class="empty"><span class="spin"></span>Loading events from GitHub...</div>`;
   const c=s=>E.filter(e=>e.s==s).length;
   const rows=E.filter(e=>(filter=='all'||e.s==filter)&&((T[e.h]?T[e.h][0]:'')+(T[e.a]?T[e.a][0]:'')+e.league).toLowerCase().includes(q));
-  const st=e=>e.s=='live'?`<span class="pd"></span><span class="mn">${e.w}'</span>`:e.s=='upcoming'?`<span class="pd ring"></span><span><span class="mn">${cd(e.k)}</span><small style="display:block;color:var(--mut);font-weight:400;font-size:12px">${fmtS(e.k)}</small></span>`:`<span class="pd off"></span><span style="color:var(--mut)">Ended</span>`;
+  const st=e=>e.s=='live'?`<span class="pd"></span><span class="mn">${e.k?mclock(e.k,e.a1,e.a2):e.w+"'"}</span>`:e.s=='upcoming'?`<span class="pd ring"></span><span><span class="mn">${cd(e.k)}</span><small style="display:block;color:var(--mut);font-weight:400;font-size:12px">${fmtS(e.k)}</small></span>`:`<span class="pd off"></span><span style="color:var(--mut)">Ended</span>`;
   return `<div class="chips">${[['all','All',E.length],['live','Live',c('live')],['upcoming','Upcoming',c('upcoming')],['finished','Finished',c('finished')]].map(x=>`<button class="chip ${filter==x[0]?'on':''}" onclick="filter='${x[0]}';render()">${x[1]}<i>${x[2]}</i></button>`).join('')}
   <input class="search" placeholder="Search teams or leagues" value="${q}" oninput="q=this.value.toLowerCase();render();const i=$('.search');i.focus();i.setSelectionRange(99,99)"><button class="btn" onclick="newEv()">New event</button></div>
   <div class="tbl"><div class="tr th ev"><span>Status</span><span>League</span><span>Match</span><span>Servers</span><span></span></div>
@@ -480,7 +481,7 @@ function rPub(){
   const sj=a=>a.map(x=>({name:x.n,url:x.u,quality:x.q,audio:x.au||undefined,status:{g:'stable',y:'average',r:'unstable'}[x.st],recommended:x.r,useProxy:!!x.px,delaySeconds:x.dl??null,...(x.nb?{tvBadge:false}:{}),headers:Object.fromEntries((x.hd||[]).filter(h=>h.k.trim()).map(h=>[h.k.trim(),SECRET(h.k)?'••••••':h.v]))}));
   const sec=[...E,...H,...MV,...CHN].some(x=>(x.sv||[]).some(v=>(v.hd||[]).some(h=>h.k.trim()))),block=sec&&pubRepo;
   const warn=sec?`<div class="warn ${pubRepo?'bad':''}"><b>${pubRepo?'Publishing is blocked':'Some servers include headers or tokens'}</b><span>${pubRepo?'The repository is public, so anyone could read your stream headers. Switch it to private to publish.':'Keep the repository private so only your app and this console can read them.'}</span></div>`:'';
-  const data=JSON.stringify({settings:{defaultDelaySeconds:DEF},...(UPD.v||UPD.u?{appUpdate:updOut()}:{}),...(MSG.length?{messages:MSG.map(msgOut)}:{}),sports:SPORTS,leagues:LG.map(l=>({name:l.n,sport:l.s})),teams:Object.entries(T).map(([code,[name,badge]])=>({code,name,badge})),events:E.map(e=>({id:e.id,league:e.league,sport:e.sport,home:e.h,away:e.a,status:e.s,...(e.s=='live'?{minute:e.w}:e.s=='upcoming'?{kickoff:e.k}:{}),...(e.tv?{tvBadge:tvOut(e.tv)}:{}),servers:sj(e.sv)})),highlights:H.map(x=>({id:x.id,title:x.t,home:x.h,away:x.a,length:x.d,...(x.tv?{tvBadge:tvOut(x.tv)}:{}),servers:sj(x.sv)})),...mvOut(sj),channels:chOut(sj),vjs:allVjs()},null,2);
+  const data=JSON.stringify({settings:{defaultDelaySeconds:DEF},...(UPD.v||UPD.u?{appUpdate:updOut()}:{}),...(MSG.length?{messages:MSG.map(msgOut)}:{}),sports:SPORTS,leagues:LG.map(l=>({name:l.n,sport:l.s})),teams:Object.entries(T).map(([code,[name,badge]])=>({code,name,badge})),events:E.map(e=>({id:e.id,league:e.league,sport:e.sport,home:e.h,away:e.a,status:e.s,...(e.s=='live'?{...minOut(e.w),...(e.k?{kickoff:e.k,addedFirst:e.a1??5,addedSecond:e.a2??10}:{})}:e.s=='upcoming'?{kickoff:e.k}:{}),...(e.tv?{tvBadge:tvOut(e.tv)}:{}),servers:sj(e.sv)})),highlights:H.map(x=>({id:x.id,title:x.t,home:x.h,away:x.a,length:x.d,...(x.tv?{tvBadge:tvOut(x.tv)}:{}),servers:sj(x.sv)})),...mvOut(sj),channels:chOut(sj),vjs:allVjs()},null,2);
   
   const isReady = ghUser && ghRepo && ghToken;
 
@@ -556,7 +557,7 @@ async function loadFromGitHub(manual){
     E = Array.isArray(data.events) ? data.events.map(e => ({
       id: e.id, sport: e.sport, league: e.league,
       h: e.home, a: e.away, s: e.status,
-      w: e.minute || '', k: e.kickoff || '', tv:tvIn(e.tvBadge),
+      w: e.minuteText || (e.minute != null ? String(e.minute) : ''), k: e.kickoff || '', a1: e.addedFirst, a2: e.addedSecond, tv:tvIn(e.tvBadge),
       sv: (e.servers||[]).map(svFromJson)
     })) : [];
     H = Array.isArray(data.highlights) ? data.highlights.map(x => ({
@@ -625,7 +626,7 @@ async function doPush(){
     teams: Object.entries(T).map(([code, [name, badge]]) => ({ code, name, badge })),
     events: E.map(e => ({
       id: e.id, league: e.league, sport: e.sport, home: e.h, away: e.a, status: e.s,
-      ...(e.s == 'live' ? { minute: e.w } : e.s == 'upcoming' ? { kickoff: e.k } : {}),
+      ...(e.s == 'live' ? { ...minOut(e.w), ...(e.k ? { kickoff: e.k, addedFirst: e.a1 ?? 5, addedSecond: e.a2 ?? 10 } : {}) } : e.s == 'upcoming' ? { kickoff: e.k } : {}),
       ...(e.tv?{tvBadge:tvOut(e.tv)}:{}),
       servers: sj(e.sv)
     })),
@@ -748,7 +749,7 @@ function rSv(){
   $('#sl').innerHTML=draft.sv.map((x,i)=>{
     const hd=x.hd||[],on=x.px||x.dl!=null||hd.length,add=k=>`(draft.sv[${i}].hd=draft.sv[${i}].hd||[]).push({k:'${k}',v:''});draft.sv[${i}].o=true;rSv()`;
     return `<div class="sv ${x.r?'rec':''}"><div class="sr"><span class="dot ${x.st}"></span><input value="${esc(x.n)}" placeholder="Server name or source" oninput="draft.sv[${i}].n=this.value"><select aria-label="Quality" onchange="draft.sv[${i}].q=this.value"><option ${x.q=='HD'?'selected':''}>HD</option><option ${x.q=='SD'?'selected':''}>SD</option></select><button class="ib x" aria-label="Remove server" onclick="draft.sv.splice(${i},1);rSv()">&#10005;</button></div>
-  <input class="mono" value="${esc(x.u)}" placeholder="Video stream link (.m3u8 or .mp4)" oninput="draft.sv[${i}].u=this.value">
+  <div style="display:flex;gap:8px;align-items:center"><input class="mono" style="flex:1;min-width:0" value="${esc(x.u)}" placeholder="Video stream link (.m3u8 or .mp4)" oninput="draft.sv[${i}].u=this.value"><button type="button" class="chip mini" style="flex:none" onclick="bkPick(${i})">From bucket</button></div>
   <div><p class="split-hint">If this source serves video and audio separately (common for YouTube-extracted streams), paste the audio URL below. Leave blank if the video link already contains audio.</p><input class="mono" value="${esc(x.au||'')}" placeholder="Audio track link (optional)" oninput="draft.sv[${i}].au=this.value"></div>
   <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><select style="width:auto" aria-label="Status" onchange="draft.sv[${i}].st=this.value;rSv()"><option value="g" ${x.st=='g'?'selected':''}>Stable</option><option value="y" ${x.st=='y'?'selected':''}>Average</option><option value="r" ${x.st=='r'?'selected':''}>Unstable</option></select><label class="rc"><input type="radio" name="rec" ${x.r?'checked':''} onchange="draft.sv.forEach((y,j)=>y.r=j==${i});rSv()">Recommended</label>${draft.tv?`<label class="rc"><input type="checkbox" ${x.nb?'':'checked'} onchange="draft.sv[${i}].nb=!this.checked">TV badge</label>`:''}${x.au&&x.au.trim()?'<span class="pl2">split streams</span>':''}</div>
   <details class="adv" ${x.o?'open':''} ontoggle="draft.sv[${i}].o=this.open"><summary>Proxy and headers${on?` <span class="pl2">${[x.px?'proxy':'',hd.length?hd.length+' header'+(hd.length>1?'s':''):'',x.dl!=null?'delay '+(x.dl?x.dl+'s':'off'):''].filter(Boolean).join(' · ')}</span>`:''}</summary>
@@ -866,12 +867,16 @@ function tmSet(){tm.cb(tm.out(tm.idx));closeTm()}
 function closeTm(){$('#tm').classList.remove('on')}
 function tf(){
   const b=(l,t,f)=>`<label class="lab">${l}</label><button type="button" class="tpb tk" onclick="${f}"><span>${t}</span></button>`;
-  if(draft.s=='live')return b('Minute',draft.w!==''?draft.w+"'":'Set minute',"openTm('minute',draft.w,v=>{draft.w=v;tsync()})");
+  if(draft.s=='live'){const a1=draft.a1??5,a2=draft.a2??10;return b('Kickoff (match start)',draft.k?fmtL(draft.k):'Set kickoff',"openTm('kickoff',draft.k,v=>{draft.k=v;tsync()})")
+    +b('Or set the clock from the current minute','Pick the minute now',"openTm('minute',draft.w,v=>{draft.w=v;draft.k=kickFromMinute(v,draft.a1);tsync()})")
+    +`<div style="margin-top:8px"><button type="button" class="chip mini" onclick="draft.k=new Date(Date.now()-(45+(draft.a1??5))*6e4).toISOString();tsync()">Half time now</button></div>`
+    +`<div style="display:flex;gap:10px;margin-top:10px"><div style="flex:1"><label class="lab">1st half added time (0 to 5)</label><input type="number" min="0" max="5" value="${a1}" onchange="draft.a1=Math.min(5,Math.max(0,+this.value||0));tsync()"></div><div style="flex:1"><label class="lab">2nd half added time (0 to 10)</label><input type="number" min="0" max="10" value="${a2}" onchange="draft.a2=Math.min(10,Math.max(0,+this.value||0));tsync()"></div></div>`
+    +`<p class="sub" style="margin:8px 0 0">On the clock now: <b>${draft.k?mclock(draft.k,draft.a1,draft.a2):'set the kickoff'}</b>. The app runs the clock by itself: 1' to 45' plus added time, then HT for 15 minutes, then 46' to 90' plus added time, then full time.</p>`}
   if(draft.s=='upcoming')return b('Kickoff',draft.k?fmtL(draft.k):'Set kickoff',"openTm('kickoff',draft.k,v=>{draft.k=v;tsync()})");
   return `<label class="lab">Time</label><button type="button" class="tpb" disabled><span>Not needed after full time</span></button>`;
 }
 function tsync(){$('#tf').innerHTML=tf();pv()}
-function setStatus(v){draft.s=v;if(v=='live'&&(draft.w===''||draft.w==null))draft.w='0';if(v=='upcoming'&&!draft.k)draft.k=defK();tsync()}
+function setStatus(v){draft.s=v;if(v=='live'&&(draft.w===''||draft.w==null))draft.w='0';if(v=='live'&&!draft.k)draft.k=new Date().toISOString();if(v=='upcoming'&&!draft.k)draft.k=defK();tsync()}
 
 /* in-app team picker */
 let tpSide='h',tpq='',tpa=0;
@@ -1354,6 +1359,102 @@ function rMsgs(){
   const rows=MSG.map(m=>{const st=msgSt(m);return `<div class="mr"><button class="vck${m.on?' on':''}" aria-pressed="${!!m.on}" aria-label="Turn on or off" onclick="msgTog(${m.id})">&#10003;</button><div class="vn"><b>${esc(m.t)||'Untitled'}</b><small>${MFQ[m.fq]}${m.s?' · from '+esc(m.s.replace('T',' ')):''}${m.e?' · until '+esc(m.e.replace('T',' ')):''}</small></div><span class="vx" data-s="${st=='Live'?'ok':st=='Scheduled'?'w':'x'}">${st}</span><span class="ac2"><button class="ib" aria-label="Edit" onclick="msgEdit(${m.id})">&#9998;</button><button class="ib" aria-label="Show again to everyone" title="Show again to everyone" onclick="msgAgain(${m.id})">&#8635;</button><button class="ib x" aria-label="Delete" onclick="msgDel(${m.id})">&#10005;</button></span></div>`}).join('');
   return `${MD?msgEd():`<div class="panel"><h2>Popup messages</h2><p class="sub" style="margin-bottom:12px">Announcements and information shown as a popup when users open the app.</p><button class="btn" onclick="msgNew()">New message</button></div>`}<div class="panel"><h2>Your messages</h2>${rows||'<div class="empty">No messages yet.</div>'}</div>`;
 }
+// ── MATCH CLOCK (the app runs the same timeline from "kickoff") ──
+function mclock(k,a1,a2,now){
+  a1=a1??5;a2=a2??10;now=now??Date.now();const t=(now-Date.parse(k))/6e4;
+  if(!(t>=0))return "0'";
+  if(t<45)return (Math.floor(t)+1)+"'";
+  if(t<45+a1)return '45+'+(Math.floor(t-45)+1)+"'";
+  const e=45+a1+15;if(t<e)return 'HT';
+  const u=t-e;
+  if(u<45)return (46+Math.floor(u))+"'";
+  if(u<45+a2)return '90+'+(Math.floor(u-45)+1)+"'";
+  return 'FT';
+}
+function kickFromMinute(v,a1,now){
+  a1=a1??5;now=now??Date.now();let [m,a]=String(v||'0').split('+').map(Number);m=m||0;a=a||0;
+  if(!a&&m>90){a=m-90;m=90}
+  const h=45+a1+15;let t;
+  if(a)t=m<=45?45+(a-1):h+45+(a-1);else t=m<=45?Math.max(m-1,0):h+(m-46);
+  return new Date(now-t*6e4).toISOString();
+}
+const minOut=w=>({minute:Number.parseInt(w)||0,...(String(w).includes('+')?{minuteText:String(w)}:{})});
+// ── MOVIE BUCKET (S3-compatible, public links) ──
+let BK=JSON.parse(localStorage.getItem('ls_bucket')||'null')||{ep:'',b:'',px:'',pub:'',st:'path'},BL=null,BI=[],BKT=-1,BKS='';
+const VEXT=/\.(mp4|mkv|webm|mov|m4v|m3u8)$/i,IEXT=/\.(jpe?g|png|webp)$/i,nz=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,''),dirOf=k=>k.split('/').slice(0,-1).join('/');
+const bkSave=()=>localStorage.setItem('ls_bucket',JSON.stringify(BK));
+const bkBase=()=>{const p=BK.pub.trim().replace(/\/+$/,''),ep=BK.ep.trim().replace(/\/+$/,''),b=BK.b.trim();if(p)return p;if(!/^https:\/\//.test(ep)||!b)return '';return BK.st=='vhost'?ep.replace('://','://'+b+'.'):ep+'/'+b};
+const bkUrl=k=>bkBase()+'/'+k.split('/').map(encodeURIComponent).join('/');
+const bkSz=n=>n>=1073741824?(n/1073741824).toFixed(1)+' GB':(n/1048576).toFixed(0)+' MB';
+const bkErr=e=>e.message=='Failed to fetch'?'Could not read the bucket. Check the settings, and add the CORS rule shown on the Movie bucket page.':e.message;
+ICO.storage='<svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>';
+async function bkList(){
+  const base=bkBase();if(!base)throw new Error('Fill in the endpoint (https://...) and the bucket name first.');
+  const out=[];let tok='';
+  for(let i=0;i<20;i++){
+    const r=await fetch(base+'/?list-type=2&max-keys=1000'+(BK.px.trim()?'&prefix='+encodeURIComponent(BK.px.trim()):'')+(tok?'&continuation-token='+encodeURIComponent(tok):''));
+    if(!r.ok)throw new Error('The bucket answered '+r.status+'. It must allow listing and reading by link.');
+    const x=new DOMParser().parseFromString(await r.text(),'application/xml');
+    x.querySelectorAll('Contents').forEach(c=>{const k=c.querySelector('Key').textContent;if(!k.endsWith('/'))out.push({k,size:+((c.querySelector('Size')||{}).textContent)||0})});
+    const t=x.querySelector('NextContinuationToken');
+    if((x.querySelector('IsTruncated')||{}).textContent=='true'&&t)tok=t.textContent;else break;
+  }
+  return out;
+}
+function bkParse(k){
+  let t=k.split('/').pop().replace(VEXT,'').replace(/[._]+/g,' '),vj='',y='',m=t.match(/[\[(]?\bVJ[ -]+([A-Za-z]+)[\])]?/i);
+  if(m){vj=m[1];t=t.replace(m[0],' ')}
+  m=t.match(/[\s(\[]((?:19|20)\d{2})(?=[\s)\]]|$)/);if(m){y=+m[1];t=t.slice(0,m.index)}
+  t=t.replace(/\b(2160p|1080p|720p|480p|web ?dl|webrip|bluray|brrip|hdrip|x26[45]|hevc|aac|ac3)\b.*$/i,' ').replace(/[\[\]()]/g,' ').replace(/\s+/g,' ').trim();
+  return{title:t,y,vj};
+}
+function bkMatch(r){r.m=MV.find(m=>m.k=='movie'&&nz(m.t)==nz(r.title));r.done=!!(r.m&&(r.m.sv||[]).some(s=>s.u==bkUrl(r.k)));r.on=!r.done}
+function bkReview(){
+  const imgs=BL.filter(o=>IEXT.test(o.k));
+  BI=BL.filter(o=>VEXT.test(o.k)).map(o=>{
+    const p=bkParse(o.k),r={k:o.k,size:o.size,title:p.title,y:p.y,vj:p.vj};bkMatch(r);
+    const im=imgs.find(i=>{const n=i.k.split('/').pop();return nz(bkParse(n.replace(IEXT,'.mp4')).title)==nz(r.title)||(/^poster\./i.test(n)&&dirOf(i.k)&&dirOf(i.k)==dirOf(r.k))});
+    r.th=im?bkUrl(im.k):'';return r});
+}
+async function bkLoad(){
+  BKS='Loading files...';rBkS();
+  try{BL=await bkList();bkReview();BKS=`Found ${BI.length} video file${BI.length==1?'':'s'} and ${BL.filter(o=>IEXT.test(o.k)).length} picture${''}s.`}catch(e){BL=null;BI=[];BKS=bkErr(e)}
+  render();
+}
+const rBkS=()=>{const e=$('#bks');if(e)e.textContent=BKS};
+function bkUp(){bkSave();const e=$('#bkx');if(e)e.textContent=bkBase()?bkUrl('movies/My Movie.mp4'):'(fill in the fields above)'}
+function bkImport(){
+  let a=0,b=0;
+  BI.forEach(r=>{if(!r.on||r.done)return;const u=bkUrl(r.k),sv=f=>({n:'Bucket',u,au:'',q:'HD',st:'g',r:f,px:false,dl:null,hd:[]});
+    if(r.m){r.m.sv=r.m.sv||[];r.m.sv.push(sv(!r.m.sv.length));if(!r.m.th&&r.th)r.m.th=r.th;a++}
+    else{MV.push({id:Date.now()+b,k:'movie',t:r.title||r.k.split('/').pop(),g:'',y:r.y||new Date().getFullYear(),vj:r.vj,tr:!!r.vj,th:r.th,d:'',sv:[sv(true)]});b++}});
+  mark(`Imported from bucket: ${a} linked, ${b} new`);bkReview();render();toast(`${a} linked, ${b} new. Open the new cards to add genre and poster, then publish.`);
+}
+function bkCors(){return `aws s3api put-bucket-cors --bucket ${BK.b.trim()||'YOUR_BUCKET'} --endpoint-url ${BK.ep.trim()||'https://YOUR_ENDPOINT'} --cors-configuration '{"CORSRules":[{"AllowedOrigins":["*"],"AllowedMethods":["GET","HEAD"],"AllowedHeaders":["*"],"MaxAgeSeconds":3000}]}'`}
+function rStorage(){
+  const o=(a,v)=>a.map(([k,t])=>`<option value="${k}" ${v==k?'selected':''}>${t}</option>`).join('');
+  const rows=BI.map((r,i)=>`<div class="mr"><button class="vck${r.on?' on':''}" ${r.done?'disabled':''} aria-pressed="${!!r.on}" aria-label="Include" onclick="BI[${i}].on=!BI[${i}].on;render()">&#10003;</button><div class="vn"><input value="${esc(r.title)}" aria-label="Movie title" onchange="BI[${i}].title=this.value;bkMatch(BI[${i}]);render()" style="padding:6px 8px;margin-bottom:4px"><small>${esc(r.k)} · ${bkSz(r.size)}${r.vj?' · VJ '+esc(r.vj):''}${r.th?' · picture found':''}</small></div><span class="vx" data-s="${r.done?'x':r.m?'w':'ok'}">${r.done?'Already linked':r.m?'Add to '+esc(r.m.t):'New card'}</span></div>`).join('');
+  return `<div class="panel"><h2>Movie bucket</h2><p class="sub" style="margin-bottom:12px">Files in your S3-compatible bucket. No keys are stored here: the files must open by link. Saved on this device only.</p>
+<label class="lab">Endpoint</label><input class="mono" placeholder="https://s3.example.com" value="${esc(BK.ep)}" oninput="BK.ep=this.value;bkUp()">
+<label class="lab" style="margin-top:12px">Bucket name</label><input class="mono" value="${esc(BK.b)}" oninput="BK.b=this.value;bkUp()">
+<label class="lab" style="margin-top:12px">Folder (optional)</label><input class="mono" placeholder="movies/" value="${esc(BK.px)}" oninput="BK.px=this.value;bkUp()">
+<label class="lab" style="margin-top:12px">Link style</label><select onchange="BK.st=this.value;bkUp()">${o([['path','Path style: endpoint/bucket/file'],['vhost','Virtual host: bucket.endpoint/file']],BK.st)}</select>
+<label class="lab" style="margin-top:12px">Public link base (optional, a custom domain or CDN)</label><input class="mono" placeholder="https://" value="${esc(BK.pub)}" oninput="BK.pub=this.value;bkUp()">
+<p class="sub" style="margin:10px 0 0">A file will open at: <span class="mono" id="bkx">${bkBase()?esc(bkUrl('movies/My Movie.mp4')):'(fill in the fields above)'}</span></p>
+<button class="btn" style="margin-top:14px" onclick="bkLoad()">Test and load files</button><p class="sub" id="bks" style="margin-top:8px">${esc(BKS)}</p></div>
+<div class="panel"><h2>Import movies</h2><p class="sub" style="margin-bottom:6px">Each video is matched to a movie card by its title. Matches get the file as a new server; the rest become new cards. A picture named like the movie, or poster.jpg in the same folder, becomes the poster.</p>${rows||'<div class="empty">Load your files first.</div>'}${BI.some(r=>r.on&&!r.done)?'<button class="btn" style="margin-top:14px" onclick="bkImport()">Import selected</button>':''}</div>
+<div class="panel"><h2>One-time bucket setup</h2><p class="sub" style="margin-bottom:8px">Files must be readable by link and the bucket must allow this page to read the file list (CORS). Run this once from Termux or your computer, using your provider's own keys:</p><pre class="mono" style="white-space:pre-wrap;word-break:break-all;font-size:12px;margin:0" id="bkc">${esc(bkCors())}</pre><button class="btn gh" style="margin-top:10px" onclick="navigator.clipboard&&navigator.clipboard.writeText($('#bkc').textContent);toast('Copied')">Copy command</button><p class="sub" style="margin:10px 0 0">For smooth streaming, create MP4 files with the "faststart" option so playback begins at once.</p></div>`;
+}
+function bkPick(i){BKT=i;$('#bkp').classList.add('on');const q=$('#bkq');q.value='';bkPf('');q.focus()}
+function bkClose(){$('#bkp').classList.remove('on')}
+async function bkPf(q){
+  const el=$('#bkr');
+  if(!BL){el.innerHTML='<div class="empty">Loading files...</div>';try{BL=await bkList();bkReview()}catch(e){el.innerHTML=`<div class="empty">${esc(bkErr(e))}</div>`;return}}
+  q=q.trim().toLowerCase();const r=BL.filter(o=>VEXT.test(o.k)&&(!q||o.k.toLowerCase().includes(q))).slice(0,60);
+  el.innerHTML=r.length?r.map(o=>`<button class="gsx" onclick="bkUse(${BL.indexOf(o)})"><b>${esc(o.k.split('/').pop())}</b><small>${esc(o.k)} · ${bkSz(o.size)}</small></button>`).join(''):'<div class="empty">No video files found.</div>';
+}
+function bkUse(j){draft.sv[BKT].u=bkUrl(BL[j].k);bkClose();rSv();toast('Link added')}
+document.addEventListener('keydown',e=>{if(e.key=='Escape')bkClose()});
 // ── VPN CONFIG MANAGER ────────────────────────────────────────────────
 // Server layout (private data repo): vpn/index.json (manifest) + vpn/files/<id>.conf (raw bytes)
 let VPN={m:null,sha:null,busy:false,err:''};
