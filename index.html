@@ -1380,19 +1380,42 @@ function kickFromMinute(v,a1,now){
 }
 const minOut=w=>({minute:Number.parseInt(w)||0,...(String(w).includes('+')?{minuteText:String(w)}:{})});
 // ── MOVIE BUCKET (S3-compatible, public links) ──
-let BK=JSON.parse(localStorage.getItem('ls_bucket')||'null')||{ep:'',b:'',px:'',pub:'',st:'path'},BL=null,BI=[],BKT=-1,BKS='';
+let BK={ep:'',b:'',px:'',pub:'',st:'path',ak:'',sk:'',rg:'us-east-1',sg:false,dy:7,...(JSON.parse(localStorage.getItem('ls_bucket')||'null')||{})},BL=null,BI=[],BKT=-1,BKS='';
 const VEXT=/\.(mp4|mkv|webm|mov|m4v|m3u8)$/i,IEXT=/\.(jpe?g|png|webp)$/i,nz=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,''),dirOf=k=>k.split('/').slice(0,-1).join('/');
 const bkSave=()=>localStorage.setItem('ls_bucket',JSON.stringify(BK));
 const bkBase=()=>{const p=BK.pub.trim().replace(/\/+$/,''),ep=BK.ep.trim().replace(/\/+$/,''),b=BK.b.trim();if(p)return p;if(!/^https:\/\//.test(ep)||!b)return '';return BK.st=='vhost'?ep.replace('://','://'+b+'.'):ep+'/'+b};
 const bkUrl=k=>bkBase()+'/'+k.split('/').map(encodeURIComponent).join('/');
 const bkSz=n=>n>=1073741824?(n/1073741824).toFixed(1)+' GB':(n/1048576).toFixed(0)+' MB';
 const bkErr=e=>e.message=='Failed to fetch'?'Could not read the bucket. Check the settings, and add the CORS rule shown on the Movie bucket page.':e.message;
+const bkHex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''),bkTe=new TextEncoder();
+const bkSha=async x=>bkHex(await crypto.subtle.digest('SHA-256',bkTe.encode(x)));
+const bkHmac=async(k,x)=>crypto.subtle.sign('HMAC',await crypto.subtle.importKey('raw',k,{name:'HMAC',hash:'SHA-256'},false,['sign']),bkTe.encode(x));
+const bkEnc=x=>encodeURIComponent(x).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
+const bkQ=o=>Object.keys(o).sort().map(k=>bkEnc(k)+'='+bkEnc(o[k])).join('&');
+async function bkSign(key,extra,exp,at){
+  let ep;try{ep=new URL(BK.ep.trim())}catch(e){throw new Error('Fill in the endpoint (https://...) first.')}
+  if(!BK.ak.trim()||!BK.sk.trim())throw new Error('Add the access key ID and the secret access key first.');
+  const b=BK.b.trim(),vh=BK.st=='vhost',host=vh?b+'.'+ep.host:ep.host,path=(vh?'':'/'+b)+'/'+(key?key.split('/').map(bkEnc).join('/'):'');
+  const amz=(at||new Date()).toISOString().replace(/[:-]|\.\d{3}/g,''),day=amz.slice(0,8),reg=(BK.rg||'us-east-1').trim(),scope=`${day}/${reg}/s3/aws4_request`;
+  const q={...extra,'X-Amz-Algorithm':'AWS4-HMAC-SHA256','X-Amz-Credential':BK.ak.trim()+'/'+scope,'X-Amz-Date':amz,'X-Amz-Expires':String(exp),'X-Amz-SignedHeaders':'host'};
+  const cq=bkQ(q),cr=`GET\n${path}\n${cq}\nhost:${host}\n\nhost\nUNSIGNED-PAYLOAD`,sts=`AWS4-HMAC-SHA256\n${amz}\n${scope}\n${await bkSha(cr)}`;
+  let k=await bkHmac(bkTe.encode('AWS4'+BK.sk.trim()),day);k=await bkHmac(k,reg);k=await bkHmac(k,'s3');k=await bkHmac(k,'aws4_request');
+  return `https://${host}${path}?${cq}&X-Amz-Signature=${bkHex(await bkHmac(k,sts))}`;
+}
+const bkLink=k=>BK.sg?bkSign(k,{},BK.dy*86400):Promise.resolve(bkUrl(k));
+async function bkRefresh(){
+  const base=bkBase()+'/';let n=0;
+  const fix=async o=>{const u=o.u||'';if(!u.startsWith(base)||!u.includes('X-Amz-Signature='))return;o.u=await bkSign(decodeURIComponent(u.slice(base.length).split('?')[0]),{},BK.dy*86400);n++};
+  try{for(const m of MV){for(const x of m.sv||[])await fix(x);for(const se of m.seasons||[])for(const e of se.eps||[])await fix(e)}for(const l of [E,H,CHN])for(const x of l)for(const v of x.sv||[])await fix(v)}catch(e){return toast(bkErr(e),1)}
+  if(n)mark('Refreshed '+n+' signed links');toast(n?`${n} link${n>1?'s':''} refreshed. Publish to send them.`:'No signed bucket links found.');
+}
 ICO.storage='<svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>';
 async function bkList(){
   const base=bkBase();if(!base)throw new Error('Fill in the endpoint (https://...) and the bucket name first.');
   const out=[];let tok='';
   for(let i=0;i<20;i++){
-    const r=await fetch(base+'/?list-type=2&max-keys=1000'+(BK.px.trim()?'&prefix='+encodeURIComponent(BK.px.trim()):'')+(tok?'&continuation-token='+encodeURIComponent(tok):''));
+    const qs={'list-type':'2','max-keys':'1000',...(BK.px.trim()?{prefix:BK.px.trim()}:{}),...(tok?{'continuation-token':tok}:{})};
+    const r=await fetch(BK.ak.trim()&&BK.sk.trim()?await bkSign('',qs,300):base+'/?'+bkQ(qs));
     if(!r.ok)throw new Error('The bucket answered '+r.status+'. It must allow listing and reading by link.');
     const x=new DOMParser().parseFromString(await r.text(),'application/xml');
     x.querySelectorAll('Contents').forEach(c=>{const k=c.querySelector('Key').textContent;if(!k.endsWith('/'))out.push({k,size:+((c.querySelector('Size')||{}).textContent)||0})});
@@ -1408,13 +1431,13 @@ function bkParse(k){
   t=t.replace(/\b(2160p|1080p|720p|480p|web ?dl|webrip|bluray|brrip|hdrip|x26[45]|hevc|aac|ac3)\b.*$/i,' ').replace(/[\[\]()]/g,' ').replace(/\s+/g,' ').trim();
   return{title:t,y,vj};
 }
-function bkMatch(r){r.m=MV.find(m=>m.k=='movie'&&nz(m.t)==nz(r.title));r.done=!!(r.m&&(r.m.sv||[]).some(s=>s.u==bkUrl(r.k)));r.on=!r.done}
+function bkMatch(r){r.m=MV.find(m=>m.k=='movie'&&nz(m.t)==nz(r.title));r.done=!!(r.m&&(r.m.sv||[]).some(s=>(s.u||'').split('?')[0]==bkUrl(r.k)));r.on=!r.done}
 function bkReview(){
   const imgs=BL.filter(o=>IEXT.test(o.k));
   BI=BL.filter(o=>VEXT.test(o.k)).map(o=>{
     const p=bkParse(o.k),r={k:o.k,size:o.size,title:p.title,y:p.y,vj:p.vj};bkMatch(r);
     const im=imgs.find(i=>{const n=i.k.split('/').pop();return nz(bkParse(n.replace(IEXT,'.mp4')).title)==nz(r.title)||(/^poster\./i.test(n)&&dirOf(i.k)&&dirOf(i.k)==dirOf(r.k))});
-    r.th=im?bkUrl(im.k):'';return r});
+    r.th=im&&!BK.sg?bkUrl(im.k):'';return r});
 }
 async function bkLoad(){
   BKS='Loading files...';rBkS();
@@ -1423,23 +1446,29 @@ async function bkLoad(){
 }
 const rBkS=()=>{const e=$('#bks');if(e)e.textContent=BKS};
 function bkUp(){bkSave();const e=$('#bkx');if(e)e.textContent=bkBase()?bkUrl('movies/My Movie.mp4'):'(fill in the fields above)'}
-function bkImport(){
+async function bkImport(){
   let a=0,b=0;
-  BI.forEach(r=>{if(!r.on||r.done)return;const u=bkUrl(r.k),sv=f=>({n:'Bucket',u,au:'',q:'HD',st:'g',r:f,px:false,dl:null,hd:[]});
+  try{for(const r of BI){if(!r.on||r.done)continue;const u=await bkLink(r.k),sv=f=>({n:'Bucket',u,au:'',q:'HD',st:'g',r:f,px:false,dl:null,hd:[]});
     if(r.m){r.m.sv=r.m.sv||[];r.m.sv.push(sv(!r.m.sv.length));if(!r.m.th&&r.th)r.m.th=r.th;a++}
-    else{MV.push({id:Date.now()+b,k:'movie',t:r.title||r.k.split('/').pop(),g:'',y:r.y||new Date().getFullYear(),vj:r.vj,tr:!!r.vj,th:r.th,d:'',sv:[sv(true)]});b++}});
+    else{MV.push({id:Date.now()+b,k:'movie',t:r.title||r.k.split('/').pop(),g:'',y:r.y||new Date().getFullYear(),vj:r.vj,tr:!!r.vj,th:r.th,d:'',sv:[sv(true)]});b++}}}catch(e){return toast(bkErr(e),1)}
   mark(`Imported from bucket: ${a} linked, ${b} new`);bkReview();render();toast(`${a} linked, ${b} new. Open the new cards to add genre and poster, then publish.`);
 }
 function bkCors(){return `aws s3api put-bucket-cors --bucket ${BK.b.trim()||'YOUR_BUCKET'} --endpoint-url ${BK.ep.trim()||'https://YOUR_ENDPOINT'} --cors-configuration '{"CORSRules":[{"AllowedOrigins":["*"],"AllowedMethods":["GET","HEAD"],"AllowedHeaders":["*"],"MaxAgeSeconds":3000}]}'`}
 function rStorage(){
   const o=(a,v)=>a.map(([k,t])=>`<option value="${k}" ${v==k?'selected':''}>${t}</option>`).join('');
   const rows=BI.map((r,i)=>`<div class="mr"><button class="vck${r.on?' on':''}" ${r.done?'disabled':''} aria-pressed="${!!r.on}" aria-label="Include" onclick="BI[${i}].on=!BI[${i}].on;render()">&#10003;</button><div class="vn"><input value="${esc(r.title)}" aria-label="Movie title" onchange="BI[${i}].title=this.value;bkMatch(BI[${i}]);render()" style="padding:6px 8px;margin-bottom:4px"><small>${esc(r.k)} · ${bkSz(r.size)}${r.vj?' · VJ '+esc(r.vj):''}${r.th?' · picture found':''}</small></div><span class="vx" data-s="${r.done?'x':r.m?'w':'ok'}">${r.done?'Already linked':r.m?'Add to '+esc(r.m.t):'New card'}</span></div>`).join('');
-  return `<div class="panel"><h2>Movie bucket</h2><p class="sub" style="margin-bottom:12px">Files in your S3-compatible bucket. No keys are stored here: the files must open by link. Saved on this device only.</p>
+  return `<div class="panel"><h2>Movie bucket</h2><p class="sub" style="margin-bottom:12px">Files in your S3-compatible bucket. Add your keys to list private files. Everything on this page is saved on this device only.</p>
 <label class="lab">Endpoint</label><input class="mono" placeholder="https://s3.example.com" value="${esc(BK.ep)}" oninput="BK.ep=this.value;bkUp()">
 <label class="lab" style="margin-top:12px">Bucket name</label><input class="mono" value="${esc(BK.b)}" oninput="BK.b=this.value;bkUp()">
 <label class="lab" style="margin-top:12px">Folder (optional)</label><input class="mono" placeholder="movies/" value="${esc(BK.px)}" oninput="BK.px=this.value;bkUp()">
 <label class="lab" style="margin-top:12px">Link style</label><select onchange="BK.st=this.value;bkUp()">${o([['path','Path style: endpoint/bucket/file'],['vhost','Virtual host: bucket.endpoint/file']],BK.st)}</select>
 <label class="lab" style="margin-top:12px">Public link base (optional, a custom domain or CDN)</label><input class="mono" placeholder="https://" value="${esc(BK.pub)}" oninput="BK.pub=this.value;bkUp()">
+<label class="lab" style="margin-top:12px">Access key ID</label><input class="mono" autocomplete="off" value="${esc(BK.ak)}" oninput="BK.ak=this.value;bkUp()">
+<label class="lab" style="margin-top:12px">Secret access key</label><input class="mono" type="password" autocomplete="off" value="${esc(BK.sk)}" oninput="BK.sk=this.value;bkUp()">
+<label class="lab" style="margin-top:12px">Region</label><input class="mono" placeholder="us-east-1" value="${esc(BK.rg)}" oninput="BK.rg=this.value;bkUp()">
+<label class="tvh" style="margin-top:14px"><input type="checkbox" ${BK.sg?'checked':''} onchange="BK.sg=this.checked;bkUp();render()"><span><b>Private files: use signed links</b><small>Signed links expire, so refresh and publish before they do</small></span></label>
+${BK.sg?`<label class="lab" style="margin-top:12px">Signed links last</label><select onchange="BK.dy=+this.value;bkUp()">${o([[1,'1 day'],[3,'3 days'],[7,'7 days (maximum)']],BK.dy)}</select><button class="btn gh" style="margin-top:10px" onclick="bkRefresh()">Refresh signed links on all cards</button>`:''}
+<p class="sub" style="margin:10px 0 0">The keys stay in this browser only and are used only to talk to your bucket. They are never published. Use a key that can only read this bucket if your provider allows it. <button type="button" class="chip mini" onclick="BK.ak='';BK.sk='';bkUp();render()">Forget keys</button></p>
 <p class="sub" style="margin:10px 0 0">A file will open at: <span class="mono" id="bkx">${bkBase()?esc(bkUrl('movies/My Movie.mp4')):'(fill in the fields above)'}</span></p>
 <button class="btn" style="margin-top:14px" onclick="bkLoad()">Test and load files</button><p class="sub" id="bks" style="margin-top:8px">${esc(BKS)}</p></div>
 <div class="panel"><h2>Import movies</h2><p class="sub" style="margin-bottom:6px">Each video is matched to a movie card by its title. Matches get the file as a new server; the rest become new cards. A picture named like the movie, or poster.jpg in the same folder, becomes the poster.</p>${rows||'<div class="empty">Load your files first.</div>'}${BI.some(r=>r.on&&!r.done)?'<button class="btn" style="margin-top:14px" onclick="bkImport()">Import selected</button>':''}</div>
@@ -1453,7 +1482,7 @@ async function bkPf(q){
   q=q.trim().toLowerCase();const r=BL.filter(o=>VEXT.test(o.k)&&(!q||o.k.toLowerCase().includes(q))).slice(0,60);
   el.innerHTML=r.length?r.map(o=>`<button class="gsx" onclick="bkUse(${BL.indexOf(o)})"><b>${esc(o.k.split('/').pop())}</b><small>${esc(o.k)} · ${bkSz(o.size)}</small></button>`).join(''):'<div class="empty">No video files found.</div>';
 }
-function bkUse(j){draft.sv[BKT].u=bkUrl(BL[j].k);bkClose();rSv();toast('Link added')}
+async function bkUse(j){try{draft.sv[BKT].u=await bkLink(BL[j].k)}catch(e){return toast(bkErr(e),1)}bkClose();rSv();toast('Link added')}
 document.addEventListener('keydown',e=>{if(e.key=='Escape')bkClose()});
 // ── VPN CONFIG MANAGER ────────────────────────────────────────────────
 // Server layout (private data repo): vpn/index.json (manifest) + vpn/files/<id>.conf (raw bytes)
