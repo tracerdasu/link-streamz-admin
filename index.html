@@ -1380,10 +1380,10 @@ function kickFromMinute(v,a1,now){
 }
 const minOut=w=>({minute:Number.parseInt(w)||0,...(String(w).includes('+')?{minuteText:String(w)}:{})});
 // ── MOVIE BUCKET (S3-compatible, public links) ──
-let BK={ep:'',b:'',px:'',pub:'',st:'path',ak:'',sk:'',rg:'us-east-1',sg:false,dy:7,...(JSON.parse(localStorage.getItem('ls_bucket')||'null')||{})},BL=null,BI=[],BKT=-1,BKS='';
+let BK={ep:'',b:'',px:'',pub:'',st:'path',ak:'',sk:'',rg:'us-east-1',sg:false,dy:7,mode:'direct',svc:'',adm:'',...(JSON.parse(localStorage.getItem('ls_bucket')||'null')||{})},BL=null,BI=[],BKT=-1,BKS='';
 const VEXT=/\.(mp4|mkv|webm|mov|m4v|m3u8)$/i,IEXT=/\.(jpe?g|png|webp)$/i,nz=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,''),dirOf=k=>k.split('/').slice(0,-1).join('/');
 const bkSave=()=>localStorage.setItem('ls_bucket',JSON.stringify(BK));
-const bkBase=()=>{const p=BK.pub.trim().replace(/\/+$/,''),ep=BK.ep.trim().replace(/\/+$/,''),b=BK.b.trim();if(p)return p;if(!/^https:\/\//.test(ep)||!b)return '';return BK.st=='vhost'?ep.replace('://','://'+b+'.'):ep+'/'+b};
+const bkBase=()=>{if(BK.mode=='service'){const v=BK.svc.trim().replace(/\/+$/,'');return /^https:\/\//.test(v)?v+'/v':''}const p=BK.pub.trim().replace(/\/+$/,''),ep=BK.ep.trim().replace(/\/+$/,''),b=BK.b.trim();if(p)return p;if(!/^https:\/\//.test(ep)||!b)return '';return BK.st=='vhost'?ep.replace('://','://'+b+'.'):ep+'/'+b};
 const bkUrl=k=>bkBase()+'/'+k.split('/').map(encodeURIComponent).join('/');
 const bkSz=n=>n>=1073741824?(n/1073741824).toFixed(1)+' GB':(n/1048576).toFixed(0)+' MB';
 const bkErr=e=>e.message=='Failed to fetch'?'Could not read the bucket. Check the settings, and add the CORS rule shown on the Movie bucket page.':e.message;
@@ -1402,7 +1402,7 @@ async function bkSign(key,extra,exp,at){
   let k=await bkHmac(bkTe.encode('AWS4'+BK.sk.trim()),day);k=await bkHmac(k,reg);k=await bkHmac(k,'s3');k=await bkHmac(k,'aws4_request');
   return `https://${host}${path}?${cq}&X-Amz-Signature=${bkHex(await bkHmac(k,sts))}`;
 }
-const bkLink=k=>BK.sg?bkSign(k,{},BK.dy*86400):Promise.resolve(bkUrl(k));
+const bkLink=k=>BK.mode!='service'&&BK.sg?bkSign(k,{},BK.dy*86400):Promise.resolve(bkUrl(k));
 async function bkRefresh(){
   const base=bkBase()+'/';let n=0;
   const fix=async o=>{const u=o.u||'';if(!u.startsWith(base)||!u.includes('X-Amz-Signature='))return;o.u=await bkSign(decodeURIComponent(u.slice(base.length).split('?')[0]),{},BK.dy*86400);n++};
@@ -1411,6 +1411,13 @@ async function bkRefresh(){
 }
 ICO.storage='<svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>';
 async function bkList(){
+  if(BK.mode=='service'){
+    if(!/^https:\/\//.test(BK.svc.trim())||!BK.adm.trim())throw new Error('Add the media service address and the admin secret first.');
+    const r=await fetch(BK.svc.trim().replace(/\/+$/,'')+'/list?prefix='+encodeURIComponent(BK.px.trim()),{headers:{Authorization:'Bearer '+BK.adm.trim()}});
+    if(r.status==401)throw new Error('The service rejected the admin secret.');
+    if(!r.ok)throw new Error('The service answered '+r.status+'. Check its secrets.');
+    return (await r.json()).files;
+  }
   const base=bkBase();if(!base)throw new Error('Fill in the endpoint (https://...) and the bucket name first.');
   const out=[];let tok='';
   for(let i=0;i<20;i++){
@@ -1437,7 +1444,7 @@ function bkReview(){
   BI=BL.filter(o=>VEXT.test(o.k)).map(o=>{
     const p=bkParse(o.k),r={k:o.k,size:o.size,title:p.title,y:p.y,vj:p.vj};bkMatch(r);
     const im=imgs.find(i=>{const n=i.k.split('/').pop();return nz(bkParse(n.replace(IEXT,'.mp4')).title)==nz(r.title)||(/^poster\./i.test(n)&&dirOf(i.k)&&dirOf(i.k)==dirOf(r.k))});
-    r.th=im&&!BK.sg?bkUrl(im.k):'';return r});
+    r.th=im&&(BK.mode=='service'||!BK.sg)?bkUrl(im.k):'';return r});
 }
 async function bkLoad(){
   BKS='Loading files...';rBkS();
@@ -1453,12 +1460,18 @@ async function bkImport(){
     else{MV.push({id:Date.now()+b,k:'movie',t:r.title||r.k.split('/').pop(),g:'',y:r.y||new Date().getFullYear(),vj:r.vj,tr:!!r.vj,th:r.th,d:'',sv:[sv(true)]});b++}}}catch(e){return toast(bkErr(e),1)}
   mark(`Imported from bucket: ${a} linked, ${b} new`);bkReview();render();toast(`${a} linked, ${b} new. Open the new cards to add genre and poster, then publish.`);
 }
-function bkCors(){return `aws s3api put-bucket-cors --bucket ${BK.b.trim()||'YOUR_BUCKET'} --endpoint-url ${BK.ep.trim()||'https://YOUR_ENDPOINT'} --cors-configuration '{"CORSRules":[{"AllowedOrigins":["*"],"AllowedMethods":["GET","HEAD"],"AllowedHeaders":["*"],"MaxAgeSeconds":3000}]}'`}
+function bkCors(){return `aws s3api put-bucket-cors --bucket ${BK.b.trim()||'YOUR_BUCKET'} --endpoint-url ${BK.ep.trim()||'https://YOUR_ENDPOINT'} --cors-configuration '{"CORSRules":[{"AllowedOrigins":["*"],"AllowedMethods":["GET","HEAD"],"AllowedHeaders":["*"],"ExposeHeaders":["Content-Length","Content-Range","Accept-Ranges","ETag"],"MaxAgeSeconds":3000}]}'`}
 function rStorage(){
   const o=(a,v)=>a.map(([k,t])=>`<option value="${k}" ${v==k?'selected':''}>${t}</option>`).join('');
-  const rows=BI.map((r,i)=>`<div class="mr"><button class="vck${r.on?' on':''}" ${r.done?'disabled':''} aria-pressed="${!!r.on}" aria-label="Include" onclick="BI[${i}].on=!BI[${i}].on;render()">&#10003;</button><div class="vn"><input value="${esc(r.title)}" aria-label="Movie title" onchange="BI[${i}].title=this.value;bkMatch(BI[${i}]);render()" style="padding:6px 8px;margin-bottom:4px"><small>${esc(r.k)} · ${bkSz(r.size)}${r.vj?' · VJ '+esc(r.vj):''}${r.th?' · picture found':''}</small></div><span class="vx" data-s="${r.done?'x':r.m?'w':'ok'}">${r.done?'Already linked':r.m?'Add to '+esc(r.m.t):'New card'}</span></div>`).join('');
+  const rows=BI.map((r,i)=>`<div class="mr"><button class="vck${r.on?' on':''}" ${r.done?'disabled':''} aria-pressed="${!!r.on}" aria-label="Include" onclick="BI[${i}].on=!BI[${i}].on;render()">&#10003;</button><div class="vn"><input value="${esc(r.title)}" aria-label="Movie title" onchange="BI[${i}].title=this.value;bkMatch(BI[${i}]);render()" style="padding:6px 8px;margin-bottom:4px"><small>${esc(r.k)} · ${bkSz(r.size)}${r.vj?' · VJ '+esc(r.vj):''}${r.th?' · picture found':''}</small></div><button class="chip mini" aria-label="Test this link" onclick="bkTest(${i})">Test</button><span class="vx" data-s="${r.done?'x':r.m?'w':'ok'}">${r.done?'Already linked':r.m?'Add to '+esc(r.m.t):'New card'}</span></div>`).join('');
   return `<div class="panel"><h2>Movie bucket</h2><p class="sub" style="margin-bottom:12px">Files in your S3-compatible bucket. Add your keys to list private files. Everything on this page is saved on this device only.</p>
-<label class="lab">Endpoint</label><input class="mono" placeholder="https://s3.example.com" value="${esc(BK.ep)}" oninput="BK.ep=this.value;bkUp()">
+<label class="lab">How should the app get video links?</label><select onchange="BK.mode=this.value;bkUp();render()">${o([['direct','Direct links (public files, or signed links I refresh myself)'],['service','Automatic links through my media service (recommended)']],BK.mode)}</select>
+
+${BK.mode=='service'?`<label class="lab" style="margin-top:12px">Media service address</label><input class="mono" placeholder="https://link-streamz-media.yourname.workers.dev" value="${esc(BK.svc)}" oninput="BK.svc=this.value;bkUp()">
+<label class="lab" style="margin-top:12px">Admin secret</label><input class="mono" type="password" autocomplete="off" value="${esc(BK.adm)}" oninput="BK.adm=this.value;bkUp()">
+<label class="lab" style="margin-top:12px">Folder (optional)</label><input class="mono" placeholder="movies/" value="${esc(BK.px)}" oninput="BK.px=this.value;bkUp()">
+<p class="sub" style="margin:10px 0 0">A file will open at: <span class="mono" id="bkx">${bkBase()?esc(bkUrl('movies/My Movie.mp4')):'(fill in the service address)'}</span></p>
+`:`<label class="lab">Endpoint</label><input class="mono" placeholder="https://s3.example.com" value="${esc(BK.ep)}" oninput="BK.ep=this.value;bkUp()">
 <label class="lab" style="margin-top:12px">Bucket name</label><input class="mono" value="${esc(BK.b)}" oninput="BK.b=this.value;bkUp()">
 <label class="lab" style="margin-top:12px">Folder (optional)</label><input class="mono" placeholder="movies/" value="${esc(BK.px)}" oninput="BK.px=this.value;bkUp()">
 <label class="lab" style="margin-top:12px">Link style</label><select onchange="BK.st=this.value;bkUp()">${o([['path','Path style: endpoint/bucket/file'],['vhost','Virtual host: bucket.endpoint/file']],BK.st)}</select>
@@ -1470,9 +1483,29 @@ function rStorage(){
 ${BK.sg?`<label class="lab" style="margin-top:12px">Signed links last</label><select onchange="BK.dy=+this.value;bkUp()">${o([[1,'1 day'],[3,'3 days'],[7,'7 days (maximum)']],BK.dy)}</select><button class="btn gh" style="margin-top:10px" onclick="bkRefresh()">Refresh signed links on all cards</button>`:''}
 <p class="sub" style="margin:10px 0 0">The keys stay in this browser only and are used only to talk to your bucket. They are never published. Use a key that can only read this bucket if your provider allows it. <button type="button" class="chip mini" onclick="BK.ak='';BK.sk='';bkUp();render()">Forget keys</button></p>
 <p class="sub" style="margin:10px 0 0">A file will open at: <span class="mono" id="bkx">${bkBase()?esc(bkUrl('movies/My Movie.mp4')):'(fill in the fields above)'}</span></p>
-<button class="btn" style="margin-top:14px" onclick="bkLoad()">Test and load files</button><p class="sub" id="bks" style="margin-top:8px">${esc(BKS)}</p></div>
-<div class="panel"><h2>Import movies</h2><p class="sub" style="margin-bottom:6px">Each video is matched to a movie card by its title. Matches get the file as a new server; the rest become new cards. A picture named like the movie, or poster.jpg in the same folder, becomes the poster.</p>${rows||'<div class="empty">Load your files first.</div>'}${BI.some(r=>r.on&&!r.done)?'<button class="btn" style="margin-top:14px" onclick="bkImport()">Import selected</button>':''}</div>
-<div class="panel"><h2>One-time bucket setup</h2><p class="sub" style="margin-bottom:8px">Files must be readable by link and the bucket must allow this page to read the file list (CORS). Run this once from Termux or your computer, using your provider's own keys:</p><pre class="mono" style="white-space:pre-wrap;word-break:break-all;font-size:12px;margin:0" id="bkc">${esc(bkCors())}</pre><button class="btn gh" style="margin-top:10px" onclick="navigator.clipboard&&navigator.clipboard.writeText($('#bkc').textContent);toast('Copied')">Copy command</button><p class="sub" style="margin:10px 0 0">For smooth streaming, create MP4 files with the "faststart" option so playback begins at once.</p></div>`;
+`}<button class="btn" style="margin-top:14px" onclick="bkLoad()">Test and load files</button><p class="sub" id="bks" style="margin-top:8px">${esc(BKS)}</p></div>
+<div class="panel"><h2>Import movies</h2><p class="sub" style="margin-bottom:6px">Each video is matched to a movie card by its title. Matches get the file as a new server; the rest become new cards. A picture named like the movie, or poster.jpg in the same folder, becomes the poster.</p><p class="sub" id="bkt" style="margin:0 0 8px;color:var(--tx)">${esc(BKT2)}</p>${rows||'<div class="empty">Load your files first.</div>'}${BI.some(r=>r.on&&!r.done)?'<button class="btn" style="margin-top:14px" onclick="bkImport()">Import selected</button>':''}</div>
+${BK.mode=='service'?`<div class="panel"><h2>Set up the media service</h2><p class="sub" style="margin:0">Your bucket keys live only inside this small free service, never in the app or on this page. The app opens a card's link, and the service gives each viewer a fresh short-lived signed link. Create a Cloudflare Worker with the code from the file media-worker.js, then add these secrets: S3_ENDPOINT, S3_BUCKET, S3_REGION, S3_ACCESS_KEY, S3_SECRET_KEY and ADMIN_SECRET (make up a long password; it is the Admin secret above). Optional: S3_STYLE (path or vhost), ALLOWED_PREFIX (for example movies/) and LINK_TTL (seconds a signed link lasts, default 21600 = 6 hours).</p></div>`:`<div class="panel"><h2>One-time bucket setup</h2><p class="sub" style="margin-bottom:8px">Files must be readable by link and the bucket must allow this page to read the file list (CORS). Run this once from Termux or your computer, using your provider's own keys:</p><pre class="mono" style="white-space:pre-wrap;word-break:break-all;font-size:12px;margin:0" id="bkc">${esc(bkCors())}</pre><button class="btn gh" style="margin-top:10px" onclick="navigator.clipboard&&navigator.clipboard.writeText($('#bkc').textContent);toast('Copied')">Copy command</button><p class="sub" style="margin:10px 0 0">For smooth streaming, create MP4 files with the "faststart" option so playback begins at once.</p></div>`}`;
+}
+let BKT2='';
+async function bkTest(i){
+  const r0=BI[i],put=t=>{BKT2=t;const e=$('#bkt');if(e)e.textContent=t},svc=BK.mode=='service';
+  put('Testing the link for '+r0.k.split('/').pop()+'...');
+  let ok,status,code,ct,body='';
+  try{
+    if(svc){const r=await fetch(BK.svc.trim().replace(/\/+$/,'')+'/check/'+r0.k.split('/').map(bkEnc).join('/'),{headers:{Authorization:'Bearer '+BK.adm.trim()}});if(r.status==401)return put('The service rejected the admin secret.');const j=await r.json();status=j.status;ok=status<300;code=j.code||'';ct=j.contentType||'unknown type'}
+    else{const u=await bkLink(r0.k),r=await fetch(u,{headers:{Range:'bytes=0-1023'}});body=r.ok?'':await r.text();ok=r.ok;status=r.status;code=(body.match(/<Code>([^<]+)<\/Code>/)||[])[1]||'';ct=r.headers.get('content-type')||'unknown type'}
+  }catch(e){return put('Could not reach the link: '+(e.message=='Failed to fetch'?'network or CORS. Check the setup on this page.':e.message))}
+  let h='';
+  if(ok)h='This link works. If the app still cannot play it, the problem is in the app or the video format (use H.264 video with AAC audio in an MP4 file).';
+  else if(code=='AccessDenied')h=svc?'The bucket refused the service\'s key. Check that the key may read this bucket.':BK.sg?'Access denied even with a signed link. The key may not have permission to read this bucket.':'The file is private. Tick "Private files: use signed links", or use the media service.';
+  else if(code=='SignatureDoesNotMatch')h='The signature was rejected. Check the link style (path or virtual host), the region and the secret key.';
+  else if(code=='RequestTimeTooSkewed'||/expired/i.test(code+body))h='The link expired or a clock is wrong. Fix the clock, or refresh the signed links.';
+  else if(code=='NoSuchKey')h='The file was not found. Check the folder and the link style.';
+  else if(code=='NoSuchBucket')h='The bucket name or the link style (path or virtual host) is wrong.';
+  else if(code=='NotAllowed')h='The service only serves files inside its allowed folder (ALLOWED_PREFIX).';
+  else h='The bucket refused this link. Check the link style, region and permissions.';
+  put(`Result: ${status} ${code}`.trim()+` (${ct}). `+h);
 }
 function bkPick(i){BKT=i;$('#bkp').classList.add('on');const q=$('#bkq');q.value='';bkPf('');q.focus()}
 function bkClose(){$('#bkp').classList.remove('on')}
