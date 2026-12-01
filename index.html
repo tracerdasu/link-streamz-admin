@@ -339,6 +339,7 @@ input[type=color]{padding:3px;height:40px;cursor:pointer}
 .mpv h3{margin:10px 0 6px;font-size:18px}
 .mpv p{margin:0;color:var(--mut);white-space:pre-wrap}
 .mpv .bt{margin-top:14px;display:inline-block;padding:10px 18px;border-radius:12px;background:var(--o);color:#000;font-weight:700}
+.pf{text-align:center;color:var(--o);font:500 11px var(--mono);padding:8px 0 2px;letter-spacing:.02em}
 </style>
 </head>
 <body>
@@ -481,7 +482,7 @@ function rPub(){
   const sj=a=>a.map(x=>({name:x.n,url:x.u,quality:x.q,audio:x.au||undefined,status:{g:'stable',y:'average',r:'unstable'}[x.st],recommended:x.r,useProxy:!!x.px,delaySeconds:x.dl??null,...(x.nb?{tvBadge:false}:{}),headers:Object.fromEntries((x.hd||[]).filter(h=>h.k.trim()).map(h=>[h.k.trim(),SECRET(h.k)?'••••••':h.v]))}));
   const sec=[...E,...H,...MV,...CHN].some(x=>(x.sv||[]).some(v=>(v.hd||[]).some(h=>h.k.trim()))),block=sec&&pubRepo;
   const warn=sec?`<div class="warn ${pubRepo?'bad':''}"><b>${pubRepo?'Publishing is blocked':'Some servers include headers or tokens'}</b><span>${pubRepo?'The repository is public, so anyone could read your stream headers. Switch it to private to publish.':'Keep the repository private so only your app and this console can read them.'}</span></div>`:'';
-  const data=JSON.stringify({settings:{defaultDelaySeconds:DEF},...(UPD.v||UPD.u?{appUpdate:updOut()}:{}),...(MSG.length?{messages:MSG.map(msgOut)}:{}),sports:SPORTS,leagues:LG.map(l=>({name:l.n,sport:l.s})),teams:Object.entries(T).map(([code,[name,badge]])=>({code,name,badge})),events:E.map(e=>({id:e.id,league:e.league,sport:e.sport,home:e.h,away:e.a,status:e.s,...(e.s=='live'?{...minOut(e.w),...(e.k?{kickoff:e.k,addedFirst:e.a1??5,addedSecond:e.a2??10}:{})}:e.s=='upcoming'?{kickoff:e.k}:{}),...(e.tv?{tvBadge:tvOut(e.tv)}:{}),servers:sj(e.sv)})),highlights:H.map(x=>({id:x.id,title:x.t,home:x.h,away:x.a,length:x.d,...(x.tv?{tvBadge:tvOut(x.tv)}:{}),servers:sj(x.sv)})),...mvOut(sj),channels:chOut(sj),vjs:allVjs()},null,2);
+  const data=JSON.stringify({settings:{defaultDelaySeconds:DEF},...(UPD.v||UPD.u?{appUpdate:updOut()}:{}),...(MSG.length?{messages:MSG.map(msgOut)}:{}),sports:SPORTS,leagues:LG.map(l=>({name:l.n,sport:l.s})),teams:Object.entries(T).map(([code,[name,badge]])=>({code,name,badge})),events:E.map(e=>({id:e.id,league:e.league,sport:e.sport,home:e.h,away:e.a,status:e.s,...(e.s=='live'?{...minOut(e.w),...(e.k?{kickoff:e.k,addedFirst:e.a1??5,addedSecond:e.a2??10}:{})}:e.s=='upcoming'?{kickoff:e.k}:{}),...(e.tv?{tvBadge:tvOut(e.tv)}:{}),servers:sj(e.sv)})),highlights:H.map(x=>({id:x.id,title:x.t,home:x.h,away:x.a,length:x.d,...(x.pd?{playedAt:x.pd}:{}),...(x.se&&x.se.trim()?{season:x.se.trim()}:{}),...(x.tv?{tvBadge:tvOut(x.tv)}:{}),servers:sj(x.sv)})),...mvOut(sj),channels:chOut(sj),vjs:allVjs()},null,2);
   
   const isReady = ghUser && ghRepo && ghToken;
 
@@ -561,7 +562,7 @@ async function loadFromGitHub(manual){
       sv: (e.servers||[]).map(svFromJson)
     })) : [];
     H = Array.isArray(data.highlights) ? data.highlights.map(x => ({
-      id: x.id, t: x.title, h: x.home, a: x.away, d: x.length, tv:tvIn(x.tvBadge),
+      id: x.id, t: x.title, h: x.home, a: x.away, d: x.length, pd: x.playedAt || '', se: x.season || '', tv:tvIn(x.tvBadge),
       sv: (x.servers||[]).map(svFromJson)
     })) : [];
 
@@ -630,7 +631,7 @@ async function doPush(){
       ...(e.tv?{tvBadge:tvOut(e.tv)}:{}),
       servers: sj(e.sv)
     })),
-    highlights: H.map(x => ({ id: x.id, title: x.t, home: x.h, away: x.a, length: x.d, ...(x.tv?{tvBadge:tvOut(x.tv)}:{}), servers: sj(x.sv) })),
+    highlights: H.map(x => ({ id: x.id, title: x.t, home: x.h, away: x.a, length: x.d, ...(x.pd ? { playedAt: x.pd } : {}), ...(x.se && x.se.trim() ? { season: x.se.trim() } : {}), ...(x.tv?{tvBadge:tvOut(x.tv)}:{}), servers: sj(x.sv) })),
     ...mvOut(sj),
     channels: chOut(sj),
     vjs: allVjs()
@@ -724,7 +725,7 @@ function prev(d){
   return `<div class="pc"><div class="l"><span class="pd ${d.s=='live'?'':'ring'}"></span>${d.sport||'Sport'} | ${d.league||'League'}</div><div class="mt"><div class="tm">${bd(d.h)}<span>${T[d.h]?T[d.h][0]:d.h}</span></div>${w}<div class="tm r2"><span>${T[d.a]?T[d.a][0]:d.a}</span>${bd(d.a)}</div></div></div>`;
 }
 function prevH(d){
-  return `<div class="pc"><div class="l"><span class="tri"></span><span style="flex:1;min-width:0">${d.t||'Highlight title'}</span><span class="pl2">${d.d||'00:00'}</span></div><div class="mt"><div class="tm">${bd(d.h)}<span>${T[d.h]?T[d.h][0]:d.h}</span></div><div class="c"><span class="play"></span></div><div class="tm r2"><span>${T[d.a]?T[d.a][0]:d.a}</span>${bd(d.a)}</div></div></div>`;
+  return `<div class="pc"><div class="l"><span class="tri"></span><span style="flex:1;min-width:0">${d.t||'Highlight title'}</span><span class="pl2">${d.d||'00:00'}</span></div><div class="mt"><div class="tm">${bd(d.h)}<span>${T[d.h]?T[d.h][0]:d.h}</span></div><div class="c"><span class="play"></span></div><div class="tm r2"><span>${T[d.a]?T[d.a][0]:d.a}</span>${bd(d.a)}</div></div>${hlFoot(d)?`<div class="pf">${esc(hlFoot(d))}</div>`:''}</div>`;
 }
 const pv=()=>{$('#pv').innerHTML=(mode=='e'?prev:prevH)(draft)};
 function newEv(){mode='e';isNew=true;draft={id:Date.now(),sport:'Football',league:'',h:'CC',a:'IM',s:'upcoming',w:'',k:defK(),sv:[]};showEd()}
@@ -735,7 +736,7 @@ function showEd(){
   const ev=mode=='e';
   const teams=`<div><label class="lab">Home team</label><button type="button" class="tpb" id="tp_h" onclick="openTp('h')">${tpi('h')}</button></div><div><label class="lab">Away team</label><button type="button" class="tpb" id="tp_a" onclick="openTp('a')">${tpi('a')}</button></div>`;
   const fields=ev?`<div><label class="lab">Sport</label><button type="button" class="tpb" id="op_sport" onclick="openOp('sport')"><span>${esc(draft.sport)||'Choose a sport'}</span></button></div><div><label class="lab">League</label><button type="button" class="tpb" id="op_league" onclick="openOp('league')"><span>${esc(draft.league)||'Choose a league'}</span></button></div>${teams}<div><label class="lab">Status</label><select onchange="setStatus(this.value)">${['live','upcoming','finished'].map(s=>`<option ${s==draft.s?'selected':''}>${s}</option>`).join('')}</select></div><div id="tf">${tf()}</div>`
-  :`<div style="grid-column:1/-1"><label class="lab">Title</label><input value="${draft.t}" placeholder="e.g. Full match highlights" oninput="draft.t=this.value;pv()"></div>${teams}<div><label class="lab">Length</label><button type="button" class="tpb tk" onclick="openTm('duration',draft.d,v=>{draft.d=v;$('#hlen').textContent=v;pv()})"><span id="hlen">${draft.d||'Set length'}</span></button></div>`;
+  :`<div style="grid-column:1/-1"><label class="lab">Title</label><input value="${draft.t}" placeholder="e.g. Full match highlights" oninput="draft.t=this.value;pv()"></div>${teams}<div><label class="lab">Length</label><button type="button" class="tpb tk" onclick="openTm('duration',draft.d,v=>{draft.d=v;$('#hlen').textContent=v;pv()})"><span id="hlen">${draft.d||'Set length'}</span></button></div><div><label class="lab">Match date</label><input type="date" value="${draft.pd||''}" onchange="hlDate(this.value)"></div><div><label class="lab">Season</label><input value="${esc(draft.se||'')}" placeholder="e.g. 2026/27" oninput="draft.se=this.value;pv()"></div>`;
   $('#dr').innerHTML=`<div class="dh"><h2>${isNew?(ev?'New event':'New highlight'):(ev?'Edit event':'Edit highlight')}</h2><button class="ib" aria-label="Close" onclick="closeEd()">&#10005;</button></div>
   <div class="db"><div><label class="lab">How it looks in the app</label><div id="pv">${(ev?prev:prevH)(draft)}</div></div>
   <div class="f2">${fields}</div>
@@ -1517,6 +1518,23 @@ async function bkPf(q){
 }
 async function bkUse(j){try{draft.sv[BKT].u=await bkLink(BL[j].k)}catch(e){return toast(bkErr(e),1)}bkClose();rSv();toast('Link added')}
 document.addEventListener('keydown',e=>{if(e.key=='Escape')bkClose()});
+// ── HIGHLIGHT FOOTER (match date, time since, season) ──
+const todayEAT=()=>new Date(Date.now()+3*36e5).toISOString().slice(0,10);
+function agoTxt(ds){
+  const a=Date.parse(ds+'T00:00:00Z'),b=Date.parse(todayEAT()+'T00:00:00Z');if(isNaN(a))return '';
+  const n=Math.round((b-a)/864e5);
+  if(n<0)return 'Upcoming';if(n==0)return 'Today';if(n==1)return 'Yesterday';if(n<30)return n+' days ago';
+  if(n<365){const m=Math.floor(n/30);return m+(m>1?' months ago':' month ago')}
+  const y=Math.floor(n/365);return y+(y>1?' years ago':' year ago');
+}
+const seasonOf=ds=>{const y=+ds.slice(0,4),m=+ds.slice(5,7);if(!y)return '';const t=m>=7?y:y-1;return t+'/'+String((t+1)%100).padStart(2,'0')};
+function hlFoot(d){
+  const p=[];
+  if(d.pd&&!isNaN(Date.parse(d.pd))){const cur=todayEAT().slice(0,4)==d.pd.slice(0,4);p.push(new Date(d.pd+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',...(cur?{}:{year:'numeric'}),timeZone:'UTC'}));p.push(agoTxt(d.pd))}
+  if(d.se&&d.se.trim())p.push('Season '+d.se.trim());
+  return p.join(' · ');
+}
+function hlDate(v){const auto=!draft.se||draft.se===seasonOf(draft.pd||'');draft.pd=v;if(auto)draft.se=seasonOf(v);showEd()}
 // ── VPN CONFIG MANAGER ────────────────────────────────────────────────
 // Server layout (private data repo): vpn/index.json (manifest) + vpn/files/<id>.conf (raw bytes)
 let VPN={m:null,sha:null,busy:false,err:''};
